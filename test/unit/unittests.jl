@@ -27,6 +27,7 @@ end
     include("geometry/domains/polygons_tests.jl")
     include("geometry/domains/circular_tests.jl")
     include("geometry/domains/compositedomains_tests.jl")
+    include("geometry/domains/barrierdomains_tests.jl")
     include("geometry/domains/holes_tests.jl")
     include("geometry/domains/multiplyconnecteddomains_tests.jl")
 end
