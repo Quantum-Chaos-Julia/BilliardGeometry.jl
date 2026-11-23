@@ -245,6 +245,7 @@ include("geometry/inversions.jl")
 include("geometry/arclength.jl")
 include("geometry/curvederivatives.jl")
 include("geometry/boundarycomponents.jl")
+include("geometry/barriers.jl")
 include("geometry/poincarebirkhoff.jl")
 include("geometry/geometry.jl")
 export AxisReflection, XAxisReflection, YAxisReflection, XYAxisReflection, DiagonalReflection, AntiDiagonalReflection, CompositeReflection, NFoldRotation, apply_symmetry, apply_symmetry_pb, D2_symmetry, D4_symmetry, Dn_symmetry, Cn_symmetry, orientation_reversing
@@ -259,6 +260,7 @@ export Polygon
 export CircleWedge
 export SimpleDomain, CompositeDomain, reset_ids!
 export FreeEnd, AttachedEnd, Barrier, DomainWithBarrier
+export get_barriers, barrier_count, barrier_curves, barrier_faces, is_barrier_curve, barrier_domain_ids, barrier_length, barrier_tips, barrier_attachments, outer_boundary_components
 export MultiplyConnectedDomain, DomainHole, SymmetricHole, SymmetrizedHoles, hole_domains, hole_loop_count, hole_leaves, hole_domain_ids, is_hole_curve, component_of_domain_id, symmetry_compatible, compatible_symmetries, validate_holes
 export boundary_component_is_hole, get_outer_boundary_curves, get_hole_boundary_curves, BoundaryComponentMap, full_boundary_components
 export TriangleBilliard

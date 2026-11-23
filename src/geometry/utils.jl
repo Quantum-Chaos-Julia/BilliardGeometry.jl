@@ -44,33 +44,73 @@ function connect_curves(curves)
     if is_closed(curves)
         return curves
     end
+    chains = _merge_chains!(_chain_curves(curves))
+    connected_curves = Vector{AbsCurve}()
+    for chain in chains
+        append!(connected_curves, chain)
+    end
+    return connected_curves
+end
+
+_starts_at(crv, pt) = is_overlaping(curve(crv, 0.0), pt)
+
+# Index of the first remaining curve whose start point is not shared with another remaining curve; 1 if there is none.
+function _chain_start_index(remaining)
+    for i in eachindex(remaining)
+        pt = curve(remaining[i], 0.0)
+        count(c -> _starts_at(c, pt), remaining) == 1 && return i
+    end
+    return firstindex(remaining)
+end
+
+# Index of the remaining curve continuing `last` from `end_pt`, or `nothing`. Among several candidates the first wins,
+# or with `leftmost` the largest left turn from the incoming tangent, which keeps the region on the left; a U-turn counts
+# as the sharpest right turn.
+function _next_curve_index(remaining, last, end_pt; leftmost::Bool = false)
+    candidates = [j for j in eachindex(remaining) if _starts_at(remaining[j], end_pt)]
+    isempty(candidates) && return nothing
+    (!leftmost || length(candidates) == 1) && return first(candidates)
+    t_in = tangent(last, 1.0)
+    function turn(j)
+        τ = signed_angle(t_in, tangent(remaining[j], 0.0))
+        return abs(τ) > pi - sqrt(eps(float(pi))) ? -float(pi) : τ
+    end
+    _, k = findmax(turn, candidates)
+    return candidates[k]
+end
+
+# Greedy chains of end-to-start joined curves; every chain is extended until no remaining curve continues it. With
+# `leftmost` a chain starts at a curve whose start point is not shared with another remaining curve and branches are
+# resolved by `_next_curve_index`, as needed at the attachment point of a barrier.
+function _chain_curves(curves; leftmost::Bool = false)
     remaining_curves = copy(curves)
     chains = Vector{Vector{AbsCurve}}()
     while !isempty(remaining_curves)
         chain = Vector{AbsCurve}()
-        push!(chain, popfirst!(remaining_curves))
-        extended = true
-        while extended
-            extended = false
-            end_pt = curve(chain[end],1.0)
-            for j in eachindex(remaining_curves)
-                start_pt = curve(remaining_curves[j],0.0)
-                if is_overlaping(end_pt, start_pt)
-                    push!(chain, splice!(remaining_curves,j))
-                    extended = true
-                    break
-                end
-            end
+        push!(chain, popat!(remaining_curves, leftmost ? _chain_start_index(remaining_curves) : firstindex(remaining_curves)))
+        while true
+            j = _next_curve_index(remaining_curves, chain[end], curve(chain[end], 1.0); leftmost)
+            isnothing(j) && break
+            push!(chain, splice!(remaining_curves, j))
         end
         push!(chains, chain)
     end
+    return chains
+end
+
+_chain_is_closed(chain) = is_overlaping(curve(chain[end], 1.0), curve(chain[1], 0.0))
+
+# Joins the end of one chain to the start of another until no join is left; with `skip_closed` closed chains are left alone.
+function _merge_chains!(chains; skip_closed = false)
     merged = true
     while merged && length(chains) > 1
         merged = false
         for i in eachindex(chains)
+            skip_closed && _chain_is_closed(chains[i]) && continue
             end_pt = curve(chains[i][end], 1.0)
             for j in eachindex(chains)
                 i == j && continue
+                skip_closed && _chain_is_closed(chains[j]) && continue
                 start_pt = curve(chains[j][1], 0.0)
                 if is_overlaping(end_pt, start_pt)
                     chains[i] = vcat(chains[i], chains[j])
@@ -82,11 +122,7 @@ function connect_curves(curves)
             merged && break
         end
     end
-    connected_curves = Vector{AbsCurve}()
-    for chain in chains
-        append!(connected_curves, chain)
-    end
-    return connected_curves
+    return chains
 end
 
 # Splits a chain-ordered curve list (as returned by `connect_curves`) into

@@ -90,16 +90,19 @@ composite boundary component `comp`, in the same traversal order as
 [`_component_corner_locations`](@ref) (periodic seam between the final and
 first segment checked first, if a true corner). With `hole = true` the
 component is a hole loop and [`_hole_component_corner_angles`](@ref) is used.
+With `reentrant = true` a U-turn of the traversal, the tip of a zero-width
+barrier, has interior angle `2π`.
 """
-function _component_corner_angles(::Type{T}, comp::Vector; angle_tol=T(1e-8), hole::Bool=false) where {T<:Real}
+function _component_corner_angles(::Type{T}, comp::Vector; angle_tol=T(1e-8), hole::Bool=false, reentrant::Bool=false) where {T<:Real}
     hole && return _hole_component_corner_angles(T, comp; angle_tol=angle_tol)
+    interior(τ) = reentrant && τ >= T(pi) - max(angle_tol, 8 * eps(T)) ? T(2*pi) : T(pi) - τ
     angles = T[]
     m = length(comp)
     τ0 = _junction_angle(comp[end], comp[1], T)
-    τ0 > angle_tol && push!(angles, T(pi) - τ0)
+    τ0 > angle_tol && push!(angles, interior(τ0))
     @inbounds for j in 1:m-1
         τ = _junction_angle(comp[j], comp[j+1], T)
-        τ > angle_tol && push!(angles, T(pi) - τ)
+        τ > angle_tol && push!(angles, interior(τ))
     end
     return angles
 end

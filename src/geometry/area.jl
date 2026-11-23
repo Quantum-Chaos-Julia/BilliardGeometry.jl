@@ -176,13 +176,19 @@ field convention) at every true corner of `billiard`'s boundary.
   complete physical boundary), treated as a single component.
 * `angle_tol = 1e-8`: Minimum turning angle (radians) classified as a true
   corner rather than a smooth join.
+
+For a billiard with barriers the tip of a barrier is a U-turn of the traversal
+and has the interior angle `2π`; in the full frame the angles are those of the
+undivided region, including the attachment angles. In an axis-reduced frame the
+tip is not a corner, see [`barrier_tips`](@ref).
 """
 function corner_angles(billiard::AbsBilliard; fundamental::Bool=true, angle_tol=1e-8)
     comps, is_hole = _corner_components(billiard.fundamental_domain, billiard, fundamental)
     T = _billiard_eltype(billiard)
+    reentrant = barrier_count(billiard) > 0
     angles = T[]
     for (comp, hole) in zip(comps, is_hole)
-        append!(angles, _component_corner_angles(T, comp; angle_tol=T(angle_tol), hole=hole))
+        append!(angles, _component_corner_angles(T, comp; angle_tol=T(angle_tol), hole=hole, reentrant=reentrant))
     end
     return angles
 end

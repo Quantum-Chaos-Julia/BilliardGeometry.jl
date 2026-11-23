@@ -289,12 +289,12 @@ segment_id)` has boundary condition `bc`. The input billiard is not modified.
 * `billiard′`: Billiard with the replaced boundary condition.
 
 ## Throws
-`ArgumentError` for a [`MultiplyConnectedDomain`](@ref) when no curve has the given identifiers.
+`ArgumentError` for a [`MultiplyConnectedDomain`](@ref) or [`DomainWithBarrier`](@ref) when no curve has the given identifiers, and for a [`DomainWithBarrier`](@ref) when a barrier face would get a condition other than [`SpecularReflection`](@ref).
 """
 function update_boundary_condition(billiard::B, domain_id, segment_id, bc::BC) where {B<:AbsBilliard, BC<:AbsBoundaryCondition}
     fundamental_domain = billiard.fundamental_domain
 
-    if typeof(fundamental_domain) <: AbsMultiplyConnectedDomain
+    if typeof(fundamental_domain) <: AbsMultiplyConnectedDomain || fundamental_domain isa DomainWithBarrier
         new_domain = _set_curve_bc(fundamental_domain, domain_id, segment_id, bc)
         isnothing(new_domain) && throw(ArgumentError("No curve with domain_id=$domain_id and segment_id=$segment_id"))
         return @set billiard.fundamental_domain = new_domain

@@ -60,6 +60,7 @@ end
     include("geometry/boundarytypes_tests.jl")
     include("geometry/geometry_tests.jl")
     include("geometry/area_tests.jl")
+    include("geometry/barriers_tests.jl")
     include("geometry/symmetryorbits_tests.jl")
     include("geometry/fullboundary_tests.jl")
     include("geometry/poincarebirkhoff_tests.jl")
