@@ -268,3 +268,245 @@ inside; points on a barrier follow the boundary-point convention of the sectors.
 """
 is_inside(domain::DomainWithBarrier, pt::SVector{2,T}) where {T<:Real} = any(all(is_inside(sd, pt)) for sd in domain.subdomains)
 is_inside(domain::DomainWithBarrier, pts::AbstractArray) = [is_inside(domain, pt) for pt in pts]
+
+################################################################################
+############################### SECTOR SPLITTING ###############################
+################################################################################
+# Convex polygons are carried as vertex lists with one tag per outgoing edge:
+# `:outer` (physical wall of the outer domain), `:chord` (edge on the barrier
+# line or axis) and `:cut` (perpendicular cut through a tip).
+################################################################################
+
+function _convex_outer_polygon(outer::AbsSimpleDomain)
+    T = _domain_eltype(outer)
+    boundary = outer.boundary
+    all(c -> c isa LineSegment, boundary) || throw(ArgumentError("sector splitting requires an outer domain bounded by LineSegments"))
+    all(c -> c.bc isa SpecularReflection, boundary) || throw(ArgumentError("sector splitting requires every outer curve to have a SpecularReflection boundary condition"))
+    n = length(boundary)
+    verts = SVector{2,T}[SVector{2,T}(c.pt0) for c in boundary]
+    for i in 1:n
+        is_overlaping(boundary[i].pt1, boundary[mod1(i + 1, n)].pt0) || throw(ArgumentError("outer boundary is not a closed chain of curves"))
+    end
+    sum(_cross2(verts[i], verts[mod1(i + 1, n)]) for i in 1:n) > 0 || throw(ArgumentError("outer boundary must be traversed counterclockwise"))
+    tol = sqrt(eps(T))
+    for i in 1:n
+        e1 = verts[mod1(i + 1, n)] - verts[i]
+        e2 = verts[mod1(i + 2, n)] - verts[mod1(i + 1, n)]
+        _cross2(e1, e2) >= -tol * norm(e1) * norm(e2) || throw(ArgumentError("sector splitting requires a convex outer domain"))
+    end
+    return verts, fill(:outer, n)
+end
+
+function _split_convex(verts::Vector{SVector{2,T}}, tags::Vector{Symbol}, origin::SVector{2,T}, dir::SVector{2,T}, breaks::Vector{T}, chord_tag::Symbol, atol::T) where {T<:Real}
+    n = length(verts)
+    d = T[_cross2(dir, v - origin) for v in verts]
+    side = Int[abs(x) <= atol ? 0 : (x > 0 ? 1 : -1) for x in d]
+    (1 in side && -1 in side) || return nothing
+    pieces = Tuple{SVector{2,T},SVector{2,T},Symbol,Int}[]
+    for i in 1:n
+        j = mod1(i + 1, n)
+        a, b = verts[i], verts[j]
+        if side[i] * side[j] >= 0
+            push!(pieces, (a, b, tags[i], side[i] == 0 ? side[j] : side[i]))
+        else
+            x = a + (b - a) * (d[i] / (d[i] - d[j]))
+            push!(pieces, (a, x, tags[i], side[i]))
+            push!(pieces, (x, b, tags[i], side[j]))
+        end
+    end
+    np = length(pieces)
+    starts = [k for k in 1:np if pieces[k][4] != pieces[mod1(k - 1, np)][4]]
+    length(starts) == 2 || throw(ArgumentError("sector is not convex: the cutting line crosses its boundary more than twice"))
+    return map((1, -1)) do s
+        start = starts[findfirst(k -> pieces[k][4] == s, starts)]
+        chain = [pieces[mod1(start + m, np)] for m in 0:(count(p -> p[4] == s, pieces) - 1)]
+        p_in = chain[1][1]
+        p_out = chain[end][2]
+        chord = p_in - p_out
+        len2 = dot(chord, chord)
+        inner = Tuple{T,SVector{2,T}}[]
+        for sb in breaks
+            u = dot(origin + sb * dir - p_out, chord) / len2
+            atol / sqrt(len2) < u < 1 - atol / sqrt(len2) && push!(inner, (u, p_out + u * chord))
+        end
+        sort!(inner; by = first)
+        sector_verts = SVector{2,T}[p[1] for p in chain]
+        push!(sector_verts, p_out)
+        append!(sector_verts, SVector{2,T}[p[2] for p in inner])
+        sector_tags = Symbol[p[3] for p in chain]
+        append!(sector_tags, fill(chord_tag, length(inner) + 1))
+        return (sector_verts, sector_tags)
+    end
+end
+
+function _chord_extent(verts, tags, origin, dir)
+    n = length(verts)
+    return extrema(dot(p - origin, dir) for i in 1:n if tags[i] == :chord for p in (verts[i], verts[mod1(i + 1, n)]))
+end
+
+function _find_neighbor_sector(sectors, i, a, b)
+    for (j, (verts, _)) in enumerate(sectors)
+        j == i && continue
+        n = length(verts)
+        for e in 1:n
+            is_overlaping(verts[e], b) && is_overlaping(verts[mod1(e + 1, n)], a) && return j
+        end
+    end
+    return 0
+end
+
+function _barrier_frame(::Nothing, lines, ::Type{T}) where {T}
+    origin = SVector{2,T}(lines[1].pt0)
+    dir = SVector{2,T}(lines[1].pt1 - lines[1].pt0) / lines[1].length
+    return origin, dir
+end
+
+function _barrier_frame(::AxisReflection{A}, lines, ::Type{T}) where {A,T}
+    s, c = sincospi(T(A))
+    nrm = SVector{2,T}(-s, c)
+    tol = sqrt(eps(T))
+    (nrm[1] < -tol || (abs(nrm[1]) <= tol && nrm[2] < 0)) && (nrm = -nrm)
+    return zero(SVector{2,T}), SVector{2,T}(nrm[2], -nrm[1])
+end
+
+function _split_domain_with_barriers(outer::AbsSimpleDomain, curves::AbstractVector, id::Integer, sym::Union{Nothing,AxisReflection}, sector_id::Integer)
+    isempty(curves) && throw(ArgumentError("at least one barrier is required"))
+    all(c -> c isa LineSegment, curves) || throw(ArgumentError("barriers are implemented for LineSegment only"))
+    T = _domain_eltype(outer)
+    lines = LineSegment[c for c in curves]
+    all(l -> l isa LineSegment{T}, lines) || throw(ArgumentError("barriers must have the numeric type $T of the outer domain"))
+    verts, tags = _convex_outer_polygon(outer)
+    atol = sqrt(eps(T)) * max(one(T), maximum(norm(v - verts[1]) for v in verts))
+    if !isnothing(sym)
+        for v in verts
+            w = apply_symmetry(sym, v)
+            any(u -> is_overlaping(u, w), verts) || throw(ArgumentError("the outer domain is not symmetric under $sym"))
+        end
+    end
+    origin, dir = _barrier_frame(sym, lines, T)
+    for l in lines, p in (l.pt0, l.pt1)
+        abs(_cross2(dir, p - origin)) <= atol || throw(ArgumentError(isnothing(sym) ? "barriers are not collinear" : "barriers do not lie on the reflection axis"))
+    end
+    intervals = [minmax(dot(l.pt0 - origin, dir), dot(l.pt1 - origin, dir)) for l in lines]
+    ordered = sort(intervals)
+    for k in 2:length(ordered)
+        ordered[k][1] - ordered[k - 1][2] > atol || throw(ArgumentError("barriers overlap or touch"))
+    end
+    breaks = T[x for iv in intervals for x in iv]
+    split = _split_convex(verts, tags, origin, dir, breaks, :chord, T(atol))
+    isnothing(split) && throw(ArgumentError("the barrier line does not cross the interior of the outer domain"))
+    sectors = isnothing(sym) ? [split[1], split[2]] : [split[1]]
+    s_lo, s_hi = _chord_extent(split[1][1], split[1][2], origin, dir)
+    (ordered[1][1] >= s_lo - atol && ordered[end][2] <= s_hi + atol) || throw(ArgumentError("a barrier leaves the outer domain"))
+    if !isnothing(sym)
+        nrm = SVector{2,T}(-dir[2], dir[1])
+        tips = sort!(T[x for iv in intervals for x in iv if s_lo + atol < x < s_hi - atol])
+        for tip in tips
+            cut_origin = origin + tip * dir
+            next = typeof(sectors)()
+            for (v, t) in sectors
+                parts = _split_convex(v, t, cut_origin, nrm, T[], :cut, T(atol))
+                isnothing(parts) ? push!(next, (v, t)) : append!(next, parts)
+            end
+            sectors = next
+        end
+        sort!(sectors; by = sec -> sum(dot(p - origin, dir) for p in sec[1]) / length(sec[1]))
+    end
+    faces = [Tuple{Int,Int}[] for _ in lines]
+    sector_domains = AbsSimpleDomain[]
+    for (i, (v, t)) in enumerate(sectors)
+        n = length(v)
+        bcs = AbsBoundaryCondition[]
+        for e in 1:n
+            a, b = v[e], v[mod1(e + 1, n)]
+            if t[e] == :outer
+                push!(bcs, SpecularReflection())
+            elseif t[e] == :chord
+                s = dot((a + b) / 2 - origin, dir)
+                k = findfirst(iv -> iv[1] < s < iv[2], intervals)
+                if !isnothing(k)
+                    push!(bcs, SpecularReflection())
+                    push!(faces[k], (i, e))
+                elseif isnothing(sym)
+                    push!(bcs, Transparent(_find_neighbor_sector(sectors, i, a, b)))
+                else
+                    push!(bcs, SymmetryWall(sym.sym_id, sector_id))
+                end
+            else
+                push!(bcs, Transparent(_find_neighbor_sector(sectors, i, a, b)))
+            end
+        end
+        push!(sector_domains, Polygon(v, i; bcs))
+    end
+    function barrier_end(p)
+        s = dot(p - origin, dir)
+        (abs(s - s_lo) <= atol || abs(s - s_hi) <= atol) || return FreeEnd()
+        for (i, (v, t)) in enumerate(sectors), e in eachindex(v)
+            t[e] == :outer || continue
+            is_overlaping(v[mod1(e + 1, length(v))], p) && return AttachedEnd{T}(i, e, one(T))
+            is_overlaping(v[e], p) && return AttachedEnd{T}(i, e, zero(T))
+        end
+        throw(ArgumentError("no outer wall found at the attachment point $p"))
+    end
+    barriers = Barrier{T}[Barrier(l; faces = faces[k], start_end = barrier_end(l.pt0), stop_end = barrier_end(l.pt1)) for (k, l) in enumerate(lines)]
+    return DomainWithBarrier(sector_domains, barriers, id)
+end
+
+"""
+    DomainWithBarrier(outer, barriers; id = 1) → domain::DomainWithBarrier
+
+Cut a convex polygonal `outer` domain along the line of collinear `barriers`
+into two sectors, one on each side of the line.
+
+## Arguments
+* `outer::AbsSimpleDomain`: Convex domain bounded by counterclockwise `SpecularReflection` [`LineSegment`](@ref)s.
+* `barriers`: A [`LineSegment`](@ref) or a vector of collinear, disjoint `LineSegment`s with [`SpecularReflection`](@ref) boundary condition, inside `outer`.
+
+## Keyword arguments
+* `id = 1` : Id of the domain.
+
+## Description
+The sectors are [`Polygon`](@ref)s with ids `1` (left of the first barrier's
+direction) and `2` (right). Each barrier contributes one `SpecularReflection`
+face edge to either sector; the rest of the cut line, from a free tip to the
+outer wall or between two barriers, is a [`Transparent`](@ref) edge. An end of a
+barrier on the outer boundary becomes an [`AttachedEnd`](@ref), any other end a
+[`FreeEnd`](@ref).
+
+## Throws
+`ArgumentError` when `outer` is not a convex counterclockwise polygon of
+`SpecularReflection` line segments, the barriers are not collinear LineSegments of the
+numeric type of `outer`, overlap, leave `outer`, or do not cross its interior.
+"""
+DomainWithBarrier(outer::AbsSimpleDomain, barriers::AbstractVector; id::Integer = 1) = _split_domain_with_barriers(outer, barriers, id, nothing, 0)
+DomainWithBarrier(outer::AbsSimpleDomain, barrier::AbsCurve; id::Integer = 1) = DomainWithBarrier(outer, [barrier]; id)
+
+"""
+    DomainWithBarrier(outer, barriers, symmetry::AxisReflection; id = 1, sector_id = 2) → domain::DomainWithBarrier
+
+Axis-reduced variant: the fundamental domain of `outer` under the reflection
+`symmetry`, with `barriers` lying on its axis.
+
+## Arguments
+* `outer::AbsSimpleDomain`: Convex domain as above, invariant under `symmetry`.
+* `barriers`: A [`LineSegment`](@ref) or vector of disjoint `LineSegment`s on the reflection axis.
+* `symmetry::AxisReflection`: The registered reflection; its `sym_id` is stored in the [`SymmetryWall`](@ref) edges.
+
+## Keyword arguments
+* `id = 1` : Id of the domain.
+* `sector_id = 2` : `sector_id` of the [`SymmetryWall`](@ref) edges.
+
+## Description
+The half of `outer` with positive normal component `n` (`n₁ > 0`, or `n₁ = 0`
+and `n₂ > 0`) is kept: the right half for [`YAxisReflection`](@ref), the upper
+half for [`XAxisReflection`](@ref). It is cut by a [`Transparent`](@ref) line
+perpendicular to the axis through every free tip. Sectors whose axis edge lies
+on a barrier have a `SpecularReflection` face there (one face per barrier, the
+mirror image is not stored), the others a `SymmetryWall`.
+
+## Throws
+`ArgumentError` as for the full-frame method, and when `outer` is not
+invariant under `symmetry` or a barrier is off the axis.
+"""
+DomainWithBarrier(outer::AbsSimpleDomain, barriers::AbstractVector, symmetry::AxisReflection; id::Integer = 1, sector_id::Integer = 2) = _split_domain_with_barriers(outer, barriers, id, symmetry, sector_id)
+DomainWithBarrier(outer::AbsSimpleDomain, barrier::AbsCurve, symmetry::AxisReflection; id::Integer = 1, sector_id::Integer = 2) = DomainWithBarrier(outer, [barrier], symmetry; id, sector_id)

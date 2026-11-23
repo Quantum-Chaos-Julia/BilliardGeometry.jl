@@ -231,6 +231,7 @@ include("geometry/billiards/limacon.jl")
 include("geometry/billiards/circle.jl")
 include("geometry/billiards/ellipse.jl")
 include("geometry/billiards/rectangle.jl")
+include("geometry/billiards/rectanglebarrier.jl")
 include("geometry/billiards/polygon.jl")
 include("geometry/billiards/star.jl")
 include("geometry/billiards/c3.jl")
@@ -267,7 +268,7 @@ export PolarBilliard, PolarDomain
 export LimaconBilliard
 export CircleBilliard
 export EllipseBilliard
-export RectangleBilliard
+export RectangleBilliard, RectangleBarrierBilliard
 export PolygonBilliard
 export StarBilliard
 export C3Billiard

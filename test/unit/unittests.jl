@@ -53,6 +53,7 @@ end
     include("geometry/billiards/julia_tests.jl")
     include("geometry/billiards/square_in_square_tests.jl")
     include("geometry/billiards/c6_c3_hole_tests.jl")
+    include("geometry/billiards/rectanglebarrier_tests.jl")
 end
 
 @group "geometry: boundaries and orbits" begin
