@@ -191,3 +191,42 @@ function _set_curve_bc(domain::DomainWithBarrier, domain_id, segment_id, bc::Abs
     end
     return nothing
 end
+
+"""
+    validate_barriers(domain::AbsDomain, registry::SymmetryRegistry) → nothing
+
+Check that the barriers of `domain` are compatible with the symmetry `registry`
+of the billiard. An empty registry is always accepted. A nonempty registry must
+hold a single reflection ([`AxisReflection`](@ref)) whose axis contains every
+barrier, and `domain` must be the axis-reduced frame (one face per barrier).
+Rotations, several generators and off-axis barriers are rejected. Domains
+without barriers pass unchecked.
+
+## Arguments
+* `domain`: Domain whose barriers are checked.
+* `registry`: Symmetry registry of the billiard.
+
+## Returns
+* `nothing` when the registry is compatible.
+
+## Throws
+`ArgumentError` naming the offending registry element or barrier.
+"""
+validate_barriers(::AbsDomain, ::SymmetryRegistry) = nothing
+function validate_barriers(domain::DomainWithBarrier{T}, registry::SymmetryRegistry) where {T}
+    isempty(registry) && return nothing
+    length(registry) == 1 || throw(ArgumentError("a billiard with barriers supports at most one reflection, got $(length(registry)) symmetry elements"))
+    sym = first(registry)
+    sym isa AxisReflection || throw(ArgumentError("a billiard with barriers requires an axis reflection, got $(typeof(sym))"))
+    A = typeof(sym).parameters[1]
+    dir = SVector{2,T}(cospi(T(A)), sinpi(T(A)))
+    for (i, b) in enumerate(domain.barriers)
+        p0, p1 = SVector{2,T}(curve(b.curve, zero(T))), SVector{2,T}(curve(b.curve, one(T)))
+        atol = sqrt(eps(T)) * max(one(T), b.curve.length)
+        (abs(p0[1] * dir[2] - p0[2] * dir[1]) <= atol && abs(p1[1] * dir[2] - p1[2] * dir[1]) <= atol) ||
+            throw(ArgumentError("barrier $i does not lie on the axis of $(typeof(sym))"))
+        length(b.faces) == 1 || throw(ArgumentError("barrier $i has $(length(b.faces)) faces; a billiard with a reflection symmetry needs the axis-reduced frame with one face per barrier"))
+    end
+    return nothing
+end
+validate_barriers(billiard::B) where {B<:AbsBilliard} = validate_barriers(billiard.fundamental_domain, billiard.symmetries)

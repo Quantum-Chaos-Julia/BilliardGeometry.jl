@@ -773,3 +773,46 @@ end
     @test fb_chain_closed(img.boundary)
     @test curve(img.boundary[3], 0.5) ≈ [0.5 - 0.1 * cos(pi / 4), 0.1 * sin(pi / 4)] atol = fb_ATOL
 end
+
+@testset "full_boundary_components of a billiard with a barrier" begin
+    d = DomainWithBarrier(Polygon([[-1.0, -1.5], [1.0, -1.5], [1.0, 1.5], [-1.0, 1.5]], 1),
+                          LineSegment(SVector(0.0, -0.5), SVector(0.0, 0.5)), YAxisReflection(1))
+    bl = RectangleBarrierBilliard(d, register_symmetries(YAxisReflection()))
+    fb = full_boundary(bl)
+    m = full_boundary_components(bl)
+    @test length(fb) == 12
+    @test sum(c -> c.length, fb) ≈ 12.0 atol = fb_ATOL
+    @test length(m.curves) == 2
+    @test sort([sum(c -> c.length, l) for l in m.curves]) ≈ [2.0, 10.0] atol = fb_ATOL
+    @test m.group == [0, 1]
+    @test m.is_hole == [false, false]
+    @test all(==(BilliardGeometry._block_keys(bl)), m.blocks)
+    # outer-wall loop first, barrier-only loop last
+    @test sum(c -> c.length, m.curves[1]) ≈ 10.0 atol = fb_ATOL
+    @test sum(c -> c.length, m.curves[2]) ≈ 2.0 atol = fb_ATOL
+    @test all(c -> is_barrier_curve(bl, c) || c isa LineSegment, m.curves[1])
+    @test length(m.curves[2]) == 2
+    @test all(c -> is_barrier_curve(bl, c), m.curves[2])
+    # each loop is closed and periodic: end of a curve meets start of the next
+    for loop in m.curves
+        n = length(loop)
+        for i in 1:n
+            @test curve(loop[i], 1.0) ≈ curve(loop[mod1(i + 1, n)], 0.0) atol = 1e-10
+        end
+    end
+    # concatenation equals full_boundary
+    @test length(reduce(vcat, m.curves)) == length(fb)
+
+    # attached barrier on the reflection axis: single loop, 10 curves
+    rb = RectangleBarrierBilliard(1.0; h = 0.7)
+    mr = full_boundary_components(rb)
+    @test length(full_boundary(rb)) == 10
+    @test length(mr.curves) == 1 && mr.group == [0] && mr.is_hole == [false]
+    @test sum(c -> c.length, full_boundary(rb)) ≈ 4 + 4 * ((1 + sqrt(5)) / 2) + 2 * 0.7 atol = fb_ATOL
+
+    # billiards without barriers are unchanged: one outer loop equal to full_boundary
+    r = RectangleBilliard(1.0, 1.5)
+    mr0 = full_boundary_components(r)
+    @test length(mr0.curves) == 1 && mr0.is_hole == [false] && mr0.group == [0]
+    @test length(mr0.curves[1]) == length(full_boundary(r))
+end

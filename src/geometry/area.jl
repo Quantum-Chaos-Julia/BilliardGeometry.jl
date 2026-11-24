@@ -197,6 +197,10 @@ function _corner_components(::AbsDomain, billiard::AbsBilliard, fundamental::Boo
     comps = fundamental ? geometric_boundary_components(billiard) : [full_boundary(billiard)]
     return comps, falses(length(comps))
 end
+function _corner_components(::DomainWithBarrier, billiard::AbsBilliard, fundamental::Bool)
+    comps = fundamental ? geometric_boundary_components(billiard) : full_boundary_components(billiard).curves
+    return comps, falses(length(comps))
+end
 function _corner_components(::AbsMultiplyConnectedDomain, billiard::AbsBilliard, fundamental::Bool)
     fundamental && return geometric_boundary_components(billiard), boundary_component_is_hole(billiard)
     map = full_boundary_components(billiard)

@@ -178,3 +178,15 @@ end
     @test RectangleBarrierBilliard(1.0, 1.5; h = 2.999) isa RectangleBarrierBilliard{Float64}
     @test RectangleBarrierBilliard(1.0, 1.5; h = 0.001) isa RectangleBarrierBilliard{Float64}
 end
+
+@testset "RectangleBarrierBilliard full boundary and corner angles" begin
+    b = RectangleBarrierBilliard(1.0; h = 0.7)
+    fb = full_boundary(b)
+    bb = RB_GOLDEN
+    @test length(fb) == 10
+    @test sum(c -> c.length, fb) ≈ 4 + 4bb + 2 * 0.7 atol = 1e-10
+    m = full_boundary_components(b)
+    @test length(m.curves) == 1 && m.group == [0] && m.is_hole == [false]
+    # six rectangle-type right angles and the barrier tip (U-turn, 2 pi)
+    @test sort(corner_angles(b; fundamental = false)) / pi ≈ [fill(0.5, 6); 2.0] atol = 1e-10
+end

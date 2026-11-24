@@ -600,3 +600,31 @@ end
     @test sort(corner_angles(sn)) ≈ [pi / 4, pi / 4, pi / 2, 3pi / 2, 3pi / 2, 7pi / 4] atol = BQ_ANGLE_ATOL
     @test corner_angles(sn; fundamental = false) ≈ fill(pi / 2, 4) atol = BQ_ANGLE_ATOL
 end
+
+@testset "validate_barriers" begin
+    # no-op: domains without barriers, empty registry
+    sq = bq_outer()
+    @test validate_barriers(sq, register_symmetries(YAxisReflection())) === nothing
+    @test validate_barriers(sq, register_symmetries(NFoldRotation(2, 1))) === nothing
+    @test validate_barriers(bq_free(), register_symmetries()) === nothing
+    @test validate_barriers(bq_two(), register_symmetries()) === nothing
+
+    # accepted: one reflection, barrier on its axis, one face per barrier
+    d = DomainWithBarrier(Polygon([[-1.0, -1.5], [1.0, -1.5], [1.0, 1.5], [-1.0, 1.5]], 1),
+                          LineSegment(SVector(0.0, -0.5), SVector(0.0, 0.5)), YAxisReflection(1))
+    reg = register_symmetries(YAxisReflection())
+    @test validate_barriers(d, reg) === nothing
+    @test validate_barriers(RectangleBarrierBilliard(d, reg)) === nothing
+    @test validate_barriers(bq_rb()) === nothing
+
+    # rejected
+    @test_throws ArgumentError validate_barriers(d, register_symmetries(NFoldRotation(2, 1)))
+    @test_throws "requires an axis reflection" validate_barriers(d, register_symmetries(NFoldRotation(2, 1)))
+    @test_throws "at most one reflection" validate_barriers(d, register_symmetries(YAxisReflection(), XAxisReflection()))
+    @test_throws "does not lie on the axis" validate_barriers(d, register_symmetries(XAxisReflection()))
+    @test_throws ArgumentError RectangleBarrierBilliard(d, register_symmetries(XAxisReflection()))
+    # full-frame domain (two faces per barrier) with a reflection registry
+    @test_throws "faces" validate_barriers(bq_free(), register_symmetries(XAxisReflection()))
+    @test_throws "does not lie on the axis" validate_barriers(bq_free(), register_symmetries(YAxisReflection()))
+    @test_throws ArgumentError validate_barriers(bq_two(), register_symmetries(YAxisReflection()))
+end

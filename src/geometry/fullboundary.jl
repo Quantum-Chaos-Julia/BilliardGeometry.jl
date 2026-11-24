@@ -291,6 +291,7 @@ end
 
 _full_boundary(::AbsDomain, billiard::AbsBilliard) = first(_full_boundary_data(billiard))
 _full_boundary(::AbsMultiplyConnectedDomain, billiard::AbsBilliard) = reduce(vcat, full_boundary_components(billiard).curves)
+_full_boundary(::DomainWithBarrier, billiard::AbsBilliard) = reduce(vcat, full_boundary_components(billiard).curves)
 
 """
     BoundaryComponentMap
@@ -338,6 +339,19 @@ function full_boundary_components(billiard::B) where {B<:AbsBilliard}
 end
 
 _full_boundary_components(::AbsDomain, billiard::AbsBilliard) = BoundaryComponentMap([full_boundary(billiard)], [false], [0], [_block_keys(billiard)])
+
+# Each loop of the fundamental frame is reconstructed on its own, so a free
+# barrier on the axis becomes its own two-face loop. Loops with an outer wall
+# curve come first, barrier-only loops last; loop `l` is solver group `l - 1`.
+function _full_boundary_components(domain::DomainWithBarrier, billiard::AbsBilliard)
+    faces = Set{Tuple{Int,Int}}(f for b in domain.barriers for f in b.faces)
+    loops = boundary_components(domain)
+    is_outer(loop) = any(c -> !((c.domain_id, c.segment_id) in faces), loop)
+    loops = vcat(filter(is_outer, loops), filter(!is_outer, loops))
+    curves = Vector{Vector{AbsCurve}}([first(_reconstruct_curves(loop, billiard.symmetries)) for loop in loops])
+    n = length(curves)
+    return BoundaryComponentMap(curves, fill(false, n), collect(0:n-1), [_block_keys(billiard) for _ in 1:n])
+end
 
 function _full_boundary_components(domain::AbsMultiplyConnectedDomain, billiard::AbsBilliard)
     curves = Vector{Vector{AbsCurve}}()
