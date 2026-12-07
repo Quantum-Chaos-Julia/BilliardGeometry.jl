@@ -804,7 +804,7 @@ end
     @test length(reduce(vcat, m.curves)) == length(fb)
 
     # attached barrier on the reflection axis: single loop, 10 curves
-    rb = RectangleBarrierBilliard(1.0; h = 0.7)
+    rb = RectangleBarrierBilliard(0.7 / (1 + sqrt(5)); a = 1.0, b = (1 + sqrt(5)) / 2)
     mr = full_boundary_components(rb)
     @test length(full_boundary(rb)) == 10
     @test length(mr.curves) == 1 && mr.group == [0] && mr.is_hole == [false]

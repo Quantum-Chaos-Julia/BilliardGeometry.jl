@@ -5,7 +5,7 @@
 #                                    _barrier_loops, _physical_sector_curves, _set_curve_bc)
 #   src/geometry/boundarytypes.jl   (update_boundary_condition for a DomainWithBarrier)
 #   src/geometry/boundarycomponents.jl, area.jl (corner_angles with a barrier: a U-turn at a barrier tip has interior angle 2 pi)
-# Reference objects: RectangleBarrierBilliard(1.0, 1.5; h = 1.0), the rectangle [-1,1] x [-3/2,3/2] with a barrier on x = 0 from the
+# Reference objects: RectangleBarrierBilliard(1/3; a = 1.0, b = 1.5), the rectangle [-1,1] x [-3/2,3/2] with a barrier on x = 0 from the
 # bottom wall to y = -1/2, reduced to the right half (a = 1, b = 3/2); and full-frame DomainWithBarrier built on the square
 # [-1,1]^2 with an attached barrier (0,-1)->(0,0), a free barrier (-1/2,0)->(1/2,0), a chord (-1,0)->(1,0) and a diagonal
 # (-1,-1)->(0,0), and a domain with two collinear barriers. Reference quantities are analytic (barrier lengths, tips, attachment
@@ -30,7 +30,7 @@ bq_two(::Type{T} = Float64) where {T} = DomainWithBarrier(bq_outer(T), [LineSegm
 # Two free barriers on x = 0.
 bq_two_free(::Type{T} = Float64) where {T} = DomainWithBarrier(bq_outer(T), [LineSegment(T[0, -4//5], T[0, -2//5]), LineSegment(T[0, 1//5], T[0, 4//5])])
 
-bq_rb(::Type{T} = Float64) where {T} = RectangleBarrierBilliard(T(1), T(3) / 2; h = T(1))
+bq_rb(::Type{T} = Float64) where {T} = RectangleBarrierBilliard(T(1) / 3; a = T(1), b = T(3) / 2)
 
 # Sorted loop sizes of a vector of loops.
 bq_sizes(loops) = sort(length.(loops))

@@ -1,6 +1,6 @@
 # Unit tests for the rectangle billiard with a barrier:
-#   src/geometry/billiards/rectanglebarrier.jl   (RectangleBarrierBilliard{T}, RectangleBarrierBilliard(a, b; h), the wrapping constructor)
-# Reference object: the rectangle [-a,a] x [-b,b] with a zero-width barrier on x = 0 from the bottom wall to height h, reduced by
+#   src/geometry/billiards/rectanglebarrier.jl   (RectangleBarrierBilliard{T}, RectangleBarrierBilliard(h; a, b), the wrapping constructor)
+# Reference object: the rectangle [-a,a] x [-b,b] with a zero-width barrier on x = 0 from the bottom wall to height 2bh, reduced by
 # the reflection about the y axis to the right half x >= 0, a DomainWithBarrier. Reference quantities are analytic: the fundamental
 # area is 2ab, the full area 4ab and the full boundary is one closed loop of length 4a + 4b + 2h (rectangle plus both barrier
 # faces). Sector layouts and face numbering of (a, b, h) = (1, 3/2, 3/2) are observed values of a run. No eigen-solves occur.
@@ -14,22 +14,22 @@ rb_sector(dom, id) = only(sd for sd in dom.subdomains if sd.id == id)
 rb_bcs(sd) = [c.bc for c in sd.boundary]
 
 @testset "RectangleBarrierBilliard fields" begin
-    rb = RectangleBarrierBilliard(1.0, 1.5)
+    rb = RectangleBarrierBilliard(; a = 1.0, b = 1.5)
     @test rb isa RectangleBarrierBilliard{Float64}
     @test rb isa AbsBilliard
     @test fieldnames(RectangleBarrierBilliard) == (:fundamental_domain, :symmetries)
     @test rb.fundamental_domain isa DomainWithBarrier{Float64}
     @test rb.symmetries isa SymmetryRegistry
-    @test @inferred(RectangleBarrierBilliard(1.0, 1.5)) isa RectangleBarrierBilliard{Float64}
+    @test @inferred(RectangleBarrierBilliard(0.5; a = 1.0, b = 1.5)) isa RectangleBarrierBilliard{Float64}
     # integer arguments are promoted to floating point
-    @test RectangleBarrierBilliard(1, 2) isa RectangleBarrierBilliard{Float64}
-    @test RectangleBarrierBilliard(1, 2; h = 1) isa RectangleBarrierBilliard{Float64}
+    @test RectangleBarrierBilliard(0.5; a = 1, b = 2) isa RectangleBarrierBilliard{Float64}
+    @test RectangleBarrierBilliard(0.25; a = 1, b = 2) isa RectangleBarrierBilliard{Float64}
 end
 
 @testset "RectangleBarrierBilliard defaults" begin
-    # b defaults to a times the golden mean and h to b: the barrier runs from the bottom wall (0, -b) to the centre (0, 0)
+    # b defaults to a times the golden mean and h = 0.5 (half the full height): the barrier runs from the bottom wall (0, -b) to the centre (0, 0)
     for a in (1.0, 2.0)
-        rb = RectangleBarrierBilliard(a)
+        rb = RectangleBarrierBilliard(; a = a)
         bar = only(rb.fundamental_domain.barriers)
         @test -bar.curve.pt0[2] ≈ a * RB_GOLDEN
         @test bar.curve.pt0 ≈ SVector(0.0, -a * RB_GOLDEN)
@@ -37,12 +37,12 @@ end
         @test fundamental_area(rb) ≈ 2 * a * a * RB_GOLDEN
     end
     default = RectangleBarrierBilliard()
-    explicit = RectangleBarrierBilliard(1.0, RB_GOLDEN; h = RB_GOLDEN)
+    explicit = RectangleBarrierBilliard(0.5; a = 1.0, b = RB_GOLDEN)
     @test fundamental_area(default) ≈ fundamental_area(explicit)
     @test only(default.fundamental_domain.barriers).curve.pt0 ≈ only(explicit.fundamental_domain.barriers).curve.pt0
     @test only(default.fundamental_domain.barriers).curve.pt1 ≈ only(explicit.fundamental_domain.barriers).curve.pt1
-    # h defaults to b, for any b
-    rb = RectangleBarrierBilliard(1.0, 2.0)
+    # h defaults to 0.5 of the full height, for any b
+    rb = RectangleBarrierBilliard(; a = 1.0, b = 2.0)
     bar = only(rb.fundamental_domain.barriers)
     @test bar.curve.pt0 == SVector(0.0, -2.0)
     @test bar.curve.pt1[1] == 0.0
@@ -50,7 +50,7 @@ end
 end
 
 @testset "RectangleBarrierBilliard symmetries" begin
-    reg = RectangleBarrierBilliard(1.0, 1.5).symmetries
+    reg = RectangleBarrierBilliard(; a = 1.0, b = 1.5).symmetries
     @test length(reg) == 1
     @test reg[1] isa YAxisReflection
     @test reg[1].sym_id == 1
@@ -58,7 +58,7 @@ end
 end
 
 @testset "RectangleBarrierBilliard fundamental domain (a = 1, b = 3/2, h = 3/2)" begin
-    dom = RectangleBarrierBilliard(1.0, 1.5; h = 1.5).fundamental_domain
+    dom = RectangleBarrierBilliard(0.5; a = 1.0, b = 1.5).fundamental_domain
     @test dom.id == 1
     @test [sd.id for sd in dom.subdomains] == [1, 2]
 
@@ -93,7 +93,7 @@ end
 @testset "RectangleBarrierBilliard barrier height" begin
     a, b = 1.0, 1.5
     for h in (0.5, 1.5, 2.0, 2.9)
-        dom = RectangleBarrierBilliard(a, b; h).fundamental_domain
+        dom = RectangleBarrierBilliard(h / (2b); a, b).fundamental_domain
         # the tip at y = -b + h cuts the right half into the part above it (symmetry wall) and the part below it (barrier face)
         @test [sd.id for sd in dom.subdomains] == [1, 2]
         @test area(rb_sector(dom, 1)) ≈ a * (2b - h) atol = 1e-12
@@ -110,20 +110,20 @@ end
 
 @testset "RectangleBarrierBilliard area" begin
     for (a, b, h) in ((1.0, 1.5, 1.5), (2.0, 1.0, 0.5), (0.5, 3.0, 5.0))
-        rb = RectangleBarrierBilliard(a, b; h)
+        rb = RectangleBarrierBilliard(h / (2b); a, b)
         @test fundamental_area(rb) ≈ 2 * a * b atol = 1e-9
         @test area(rb) ≈ 4 * a * b atol = 1e-9
         @test area(rb.fundamental_domain) ≈ 2 * a * b atol = 1e-9
     end
     # observed (a, b, h) = (1, 3/2, 3/2): fundamental area 3, full area 6
-    rb = RectangleBarrierBilliard(1.0, 1.5; h = 1.5)
+    rb = RectangleBarrierBilliard(0.5; a = 1.0, b = 1.5)
     @test fundamental_area(rb) ≈ 3.0 atol = 1e-9
     @test area(rb) ≈ 6.0 atol = 1e-9
 end
 
 @testset "RectangleBarrierBilliard full_boundary" begin
     for (a, b, h) in ((1.0, 1.5, 1.5), (2.0, 1.0, 0.5), (0.5, 3.0, 5.0))
-        fb = full_boundary(RectangleBarrierBilliard(a, b; h))
+        fb = full_boundary(RectangleBarrierBilliard(h / (2b); a, b))
         @test length(fb) == 10
         @test is_closed(fb)
         # rectangle perimeter plus both faces of the barrier
@@ -131,56 +131,56 @@ end
         @test Ltot ≈ 4a + 4b + 2h atol = 1e-9
         @test all(c -> c.length > 0, fb)
     end
-    @test component_lengths(full_boundary(RectangleBarrierBilliard(1.0, 1.5; h = 1.5)))[3] ≈ 13.0 atol = 1e-9
+    @test component_lengths(full_boundary(RectangleBarrierBilliard(0.5; a = 1.0, b = 1.5)))[3] ≈ 13.0 atol = 1e-9
 end
 
 @testset "RectangleBarrierBilliard eltype promotion" begin
-    rb32 = RectangleBarrierBilliard(1.0f0, 1.5f0; h = 1.5f0)
+    rb32 = RectangleBarrierBilliard(0.5f0; a = 1.0f0, b = 1.5f0)
     @test rb32 isa RectangleBarrierBilliard{Float32}
     @test rb32.fundamental_domain isa DomainWithBarrier{Float32}
     @test only(rb32.fundamental_domain.barriers) isa Barrier{Float32}
     @test fundamental_area(rb32) ≈ 3.0f0 atol = 1f-5
-    # default b and h should follow the type of a; known source problem: sqrt(5) is a Float64, so b and h promote to Float64
-    @test RectangleBarrierBilliard(1.0f0) isa RectangleBarrierBilliard{Float32}
+    # default b and h should follow the type of a
+    @test RectangleBarrierBilliard(; a = 1.0f0) isa RectangleBarrierBilliard{Float32}
     # mixed types promote
-    @test RectangleBarrierBilliard(1.0f0, 1.5) isa RectangleBarrierBilliard{Float64}
-    @test RectangleBarrierBilliard(1.0, 1.5; h = 1.0f0) isa RectangleBarrierBilliard{Float64}
-    rb_big = RectangleBarrierBilliard(big"1.0", big"1.5"; h = big"1.5")
+    @test RectangleBarrierBilliard(0.5; a = 1.0f0, b = 1.5) isa RectangleBarrierBilliard{Float64}
+    @test RectangleBarrierBilliard(1.0f0 / 3; a = 1.0, b = 1.5) isa RectangleBarrierBilliard{Float64}
+    rb_big = RectangleBarrierBilliard(big"0.5"; a = big"1.0", b = big"1.5")
     @test rb_big isa RectangleBarrierBilliard{BigFloat}
     @test rb_big.fundamental_domain isa DomainWithBarrier{BigFloat}
 end
 
 @testset "RectangleBarrierBilliard from a domain and registry" begin
-    rb = RectangleBarrierBilliard(1.0, 1.5)
+    rb = RectangleBarrierBilliard(; a = 1.0, b = 1.5)
     wrapped = RectangleBarrierBilliard(rb.fundamental_domain, rb.symmetries)
     @test wrapped isa RectangleBarrierBilliard{Float64}
     @test wrapped.fundamental_domain === rb.fundamental_domain
     @test wrapped.symmetries === rb.symmetries
-    dom32 = RectangleBarrierBilliard(1.0f0, 1.5f0).fundamental_domain
+    dom32 = RectangleBarrierBilliard(; a = 1.0f0, b = 1.5f0).fundamental_domain
     @test RectangleBarrierBilliard(dom32, register_symmetries(YAxisReflection())) isa RectangleBarrierBilliard{Float32}
 end
 
 @testset "RectangleBarrierBilliard errors" begin
     # nonpositive half-sides
-    @test_throws "half-widths" RectangleBarrierBilliard(0.0, 1.5)
-    @test_throws "half-widths" RectangleBarrierBilliard(-1.0, 1.5)
-    @test_throws "half-widths" RectangleBarrierBilliard(1.0, 0.0; h = 0.5)
-    @test_throws "half-widths" RectangleBarrierBilliard(1.0, -1.5; h = 0.5)
-    @test_throws "half-widths" RectangleBarrierBilliard(-1.0)   # default b is negative as well
-    @test_throws "half-widths" RectangleBarrierBilliard(0.0)
-    # barrier height outside (0, 2b)
-    @test_throws "barrier height" RectangleBarrierBilliard(1.0, 1.5; h = 0.0)
-    @test_throws "barrier height" RectangleBarrierBilliard(1.0, 1.5; h = -0.5)
-    @test_throws "barrier height" RectangleBarrierBilliard(1.0, 1.5; h = 3.0)
-    @test_throws "barrier height" RectangleBarrierBilliard(1.0, 1.5; h = 3.5)
-    @test_throws ArgumentError RectangleBarrierBilliard(1.0f0, 1.5f0; h = 3.0f0)
+    @test_throws "half-widths" RectangleBarrierBilliard(0.5; a = 0.0, b = 1.5)
+    @test_throws "half-widths" RectangleBarrierBilliard(0.5; a = -1.0, b = 1.5)
+    @test_throws "half-widths" RectangleBarrierBilliard(0.5; a = 1.0, b = 0.0)
+    @test_throws "half-widths" RectangleBarrierBilliard(0.5; a = 1.0, b = -1.5)
+    @test_throws "half-widths" RectangleBarrierBilliard(; a = -1.0)   # default b is negative as well
+    @test_throws "half-widths" RectangleBarrierBilliard(; a = 0.0)
+    # barrier height ratio outside (0, 1)
+    @test_throws "barrier height" RectangleBarrierBilliard(0.0; a = 1.0, b = 1.5)
+    @test_throws "barrier height" RectangleBarrierBilliard(-0.5; a = 1.0, b = 1.5)
+    @test_throws "barrier height" RectangleBarrierBilliard(1.0; a = 1.0, b = 1.5)
+    @test_throws "barrier height" RectangleBarrierBilliard(1.5; a = 1.0, b = 1.5)
+    @test_throws ArgumentError RectangleBarrierBilliard(1.0f0; a = 1.0f0, b = 1.5f0)
     # just inside the admissible range
-    @test RectangleBarrierBilliard(1.0, 1.5; h = 2.999) isa RectangleBarrierBilliard{Float64}
-    @test RectangleBarrierBilliard(1.0, 1.5; h = 0.001) isa RectangleBarrierBilliard{Float64}
+    @test RectangleBarrierBilliard(0.999; a = 1.0, b = 1.5) isa RectangleBarrierBilliard{Float64}
+    @test RectangleBarrierBilliard(0.001; a = 1.0, b = 1.5) isa RectangleBarrierBilliard{Float64}
 end
 
 @testset "RectangleBarrierBilliard full boundary and corner angles" begin
-    b = RectangleBarrierBilliard(1.0; h = 0.7)
+    b = RectangleBarrierBilliard(0.7 / (2 * RB_GOLDEN); a = 1.0, b = RB_GOLDEN)
     fb = full_boundary(b)
     bb = RB_GOLDEN
     @test length(fb) == 10
